@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>sunset.py — LED Dot-Matrix Sunset (Antigravity Edition)</title>
+  <style>
+    :root {
+      --bg: #08070d;
+      --panel: #0c0b12;
+      --bar: #12101a;
+      --border: #2a243a;
+      --text: #e2dced;
+      --muted: #8b829e;
+      --accent: #ffbf62;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 50% 20%, #191328 0%, #06050a 70%);
+      color: var(--text);
+      font-family: "Cascadia Code", "Consolas", "Fira Code", monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      gap: 10px;
+    }
+    .toolbar {
+      width: min(640px, 100%);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(18, 16, 26, 0.86);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      backdrop-filter: blur(8px);
+    }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    button {
+      background: #1b1728;
+      color: var(--text);
+      border: 1px solid #352e4a;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font: inherit;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); color: #fff; }
+    button.active {
+      background: rgba(255, 191, 98, 0.16);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .frame {
+      width: min(640px, 100%);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72), 0 0 40px rgba(255, 130, 75, 0.08);
+    }
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 152 / 138;
+      background: #050409;
+      overflow: hidden;
+    }
+    canvas#display {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .hud-top-right {
+      position: absolute;
+      top: 9px;
+      right: 12px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      text-shadow: 0 1px 4px #000;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+      transition: opacity 0.2s;
+    }
+    .hud-top-left {
+      position: absolute;
+      top: 9px;
+      left: 12px;
+      font-size: 11px;
+      color: var(--accent);
+      text-shadow: 0 1px 4px #000;
+    }
+    .hud-bottom-left {
+      position: absolute;
+      bottom: 10px;
+      left: 12px;
+      font-size: 12px;
+      line-height: 1.45;
+      text-shadow: 0 1px 4px #000;
+    }
+    .hud-credit { color: #bdb3cf; }
+    .hud-stats { color: #ece5f2; word-spacing: 6px; }
+    .status-bar {
+      height: 28px;
+      background: var(--bar);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid #221d30;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+    .status-right { color: #a5dcb0; }
+    .code-pane {
+      height: 270px;
+      overflow: hidden;
+      position: relative;
+      background: var(--panel);
+      font-size: 11.5px;
+      line-height: 17px;
+      user-select: none;
+    }
+    .code-pane.hidden { display: none; }
+    .code-active-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 34px;
+      height: 17px;
+      background: rgba(255, 255, 255, 0.045);
+      pointer-events: none;
+    }
+    .code-track {
+      padding: 0 10px;
+      will-change: transform;
+    }
+    .code-line {
+      white-space: pre;
+      height: 17px;
+      display: flex;
+      gap: 14px;
+    }
+    .ln { color: #4c5064; width: 28px; text-align: right; flex-shrink: 0; }
+    .kw { color: #c678dd; }
+    .fn { color: #61afef; }
+    .str { color: #e5c07b; }
+    .num { color: #d19a66; }
+    .cm { color: #5c6376; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="btn-group" id="themeButtons"></div>
+    <div class="btn-group">
+      <button id="btnAudio">Synth: OFF</button>
+      <button id="btnEmbers" class="active">Embers: ON</button>
+      <button id="btnCode" class="active">Code: ON</button>
+      <button id="btnPause">Pause</button>
+      <button id="btnShot">PNG</button>
+    </div>
+  </div>
+
+  <div class="frame">
+    <div class="canvas-wrap">
+      <canvas id="display" width="608" height="552"></canvas>
+      <div class="hud-top-left" id="hudTheme">[1/4] Golden Dusk</div>
+      <div class="hud-top-right"><span class="dot" id="hudDot"></span><span id="hudTime">t 00.00s</span></div>
+      <div class="hud-bottom-left">
+        <div class="hud-credit">@ducminh.ascii · antigravity web</div>
+        <div class="hud-stats" id="hudStats">cars 15   windows 0   birds 0</div>
+      </div>
+    </div>
+    <div class="status-bar">
+      <span>sunset.py · web canvas</span>
+      <span class="status-right" id="hudFps">• running • 60 fps</span>
+    </div>
+    <div class="code-pane" id="codePane">
+      <div class="code-active-bar"></div>
+      <div class="code-track" id="codeTrack"></div>
+    </div>
+  </div>
+
+  <script>
+    const PW = 152, PH = 138, HORIZON = 94, SX = 85, SY = 74, SUN_R = 12.5, LOOP = 60, DOT = 4;
+    const display = document.getElementById("display");
+    const ctx = display.getContext("2d");
+    const off = document.createElement("canvas");
+    off.width = PW; off.height = PH;
+    const offCtx = off.getContext("2d");
+    const imgData = offCtx.createImageData(PW, PH);
+
+    const bloomCanvas = document.createElement("canvas");
+    bloomCanvas.width = 50; bloomCanvas.height = 46;
+    const bloomCtx = bloomCanvas.getContext("2d");
+    const bloomData = bloomCtx.createImageData(50, 46);
+
+    const BAYER8 = [
+      [0,32,8,40,2,34,10,42],[48,16,56,24,50,18,58,26],
+      [12,44,4,36,14,46,6,38],[60,28,52,20,62,30,54,22],
+      [3,35,11,43,1,33,9,41],[51,19,59,27,49,17,57,25],
+      [15,47,7,39,13,45,5,37],[63,31,55,23,61,29,53,21]
+    ].map(r => r.map(v => v / 64 - 0.5));
+
+    const THEMES = [
+      {
+        name: "Golden Dusk", accent: "#ffbf62", aurora: false, stars: 0.35,
+        top: [0.08,0.04,0.16], mid: [0.46,0.17,0.35], hor: [0.96,0.56,0.32],
+        sun: [1.0,0.94,0.68], halo: [0.99,0.62,0.30], cDark: [0.19,0.09,0.22], cLit: [0.96,0.55,0.34],
+        far: [0.16,0.08,0.21], near: [0.07,0.05,0.10], sDark: [0.10,0.07,0.13], sLit: [0.23,0.16,0.24],
+        win: [1.0,0.78,0.36], glint: [1.0,0.80,0.42],
+        palette: [
+          [0.04,0.03,0.08],[0.09,0.05,0.14],[0.16,0.08,0.21],[0.24,0.11,0.26],
+          [0.36,0.15,0.30],[0.50,0.20,0.33],[0.65,0.27,0.34],[0.78,0.36,0.31],
+          [0.88,0.48,0.30],[0.95,0.64,0.33],[0.98,0.80,0.44],[1.00,0.94,0.68],
+          [0.07,0.05,0.10],[0.13,0.10,0.17],[0.22,0.16,0.24],[0.94,0.22,0.28],
+          [1.00,0.78,0.36],[0.11,0.10,0.20]
+        ]
+      },
+      {
+        name: "Cyberpunk Neon", accent: "#50f0ff", aurora: false, stars: 0.55,
+        top: [0.03,0.02,0.12], mid: [0.22,0.06,0.36], hor: [0.85,0.18,0.56],
+        sun: [1.0,0.84,0.95], halo: [0.96,0.22,0.64], cDark: [0.10,0.05,0.22], cLit: [0.25,0.88,0.96],
+        far: [0.11,0.06,0.24], near: [0.05,0.04,0.11], sDark: [0.07,0.06,0.16], sLit: [0.18,0.28,0.45],
+        win: [0.24,0.94,0.98], glint: [0.98,0.36,0.76],
+        palette: [
+          [0.03,0.02,0.09],[0.06,0.04,0.18],[0.12,0.06,0.26],[0.22,0.07,0.36],
+          [0.42,0.10,0.46],[0.68,0.14,0.52],[0.92,0.22,0.60],[0.98,0.48,0.76],
+          [1.00,0.84,0.95],[0.10,0.38,0.54],[0.18,0.70,0.85],[0.32,0.96,1.00],
+          [0.05,0.04,0.11],[0.12,0.14,0.26],[0.22,0.28,0.44],[1.00,0.24,0.42],
+          [0.98,0.86,0.36],[0.08,0.12,0.24]
+        ]
+      },
+      {
+        name: "Arctic Aurora", accent: "#62f5be", aurora: true, stars: 0.95,
+        top: [0.02,0.04,0.10], mid: [0.06,0.16,0.24], hor: [0.18,0.42,0.46],
+        sun: [0.84,0.98,0.92], halo: [0.22,0.86,0.64], cDark: [0.05,0.09,0.16], cLit: [0.26,0.78,0.62],
+        far: [0.06,0.10,0.18], near: [0.04,0.06,0.10], sDark: [0.06,0.09,0.14], sLit: [0.14,0.24,0.30],
+        win: [1.0,0.84,0.48], glint: [0.32,0.94,0.74],
+        palette: [
+          [0.02,0.03,0.07],[0.04,0.07,0.14],[0.06,0.14,0.22],[0.10,0.24,0.32],
+          [0.14,0.42,0.42],[0.20,0.64,0.54],[0.30,0.88,0.66],[0.64,0.98,0.82],
+          [0.34,0.24,0.54],[0.56,0.34,0.72],[0.88,0.96,0.96],[1.00,0.84,0.48],
+          [0.04,0.06,0.10],[0.09,0.13,0.20],[0.16,0.24,0.30],[0.96,0.26,0.34],
+          [0.98,0.72,0.36],[0.05,0.10,0.18]
+        ]
+      },
+      {
+        name: "Sakura Dawn", accent: "#ffb2c6", aurora: false, stars: 0.2,
+        top: [0.14,0.10,0.24], mid: [0.52,0.28,0.46], hor: [0.98,0.68,0.60],
+        sun: [1.0,0.95,0.84], halo: [1.0,0.74,0.68], cDark: [0.28,0.16,0.30], cLit: [1.0,0.78,0.76],
+        far: [0.24,0.15,0.28], near: [0.10,0.07,0.14], sDark: [0.14,0.10,0.18], sLit: [0.32,0.22,0.32],
+        win: [1.0,0.88,0.58], glint: [1.0,0.84,0.72],
+        palette: [
+          [0.08,0.05,0.12],[0.14,0.10,0.22],[0.24,0.15,0.30],[0.38,0.22,0.38],
+          [0.56,0.30,0.46],[0.76,0.44,0.54],[0.90,0.58,0.62],[0.98,0.72,0.68],
+          [1.00,0.84,0.76],[1.00,0.95,0.86],[0.96,0.42,0.52],[1.00,0.88,0.54],
+          [0.10,0.07,0.14],[0.18,0.14,0.24],[0.32,0.22,0.32],[0.96,0.28,0.38],
+          [0.54,0.74,0.88],[0.16,0.14,0.24]
+        ]
+      }
+    ];
+
+    // Precompute LED dot mask overlay on main canvas
+    const dotPatternCanvas = document.createElement("canvas");
+    dotPatternCanvas.width = display.width; dotPatternCanvas.height = display.height;
+    const dpCtx = dotPatternCanvas.getContext("2d");
+    dpCtx.fillStyle = "rgba(0,0,0,0.72)";
+    dpCtx.fillRect(0, 0, display.width, display.height);
+    dpCtx.globalCompositeOperation = "destination-out";
+    dpCtx.fillStyle = "#000";
+    for (let y = 0; y < PH; y++) {
+      for (let x = 0; x < PW; x++) {
+        dpCtx.beginPath();
+        dpCtx.arc(x * DOT + DOT * 0.5, y * DOT + DOT * 0.5, DOT * 0.43, 0, Math.PI * 2);
+        dpCtx.fill();
+      }
+    }
+
+    // Deterministic RNG & Geometry
+    function rngFactory(seed) {
+      let s = seed >>> 0;
+      return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    }
+    function cellHash(x, y) {
+      let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+      n = Math.imul(n ^ (n >>> 13), 1274126177);
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+    }
+
+    const farMask = new Uint8Array(PW * PH);
+    const nearMask = new Uint8Array(PW * PH);
+    const bridgeDark = new Uint8Array(PW * PH);
+    const bridgeLit = new Uint8Array(PW * PH);
+    const windows = [];
+    const beacons = [];
+    const deckY = new Int32Array(PW);
+
+    function buildSkyline(seed, mask, collectWins) {
+      const r = rngFactory(seed);
+      let x = 0;
+      while (x < PW) {
+        const w = 5 + Math.floor(r() * 6);
+        let h = 11 + Math.floor(r() * 38);
+        if (x + w / 2 >= 72 && x + w / 2 <= 98) h = 5 + Math.floor(r() * 6);
+        const y0 = Math.max(0, HORIZON - h), x1 = Math.min(PW, x + w);
+        for (let yy = y0; yy < HORIZON; yy++)
+          for (let xx = x; xx < x1; xx++) mask[yy * PW + xx] = 1;
+        const style = r();
+        if (style > 0.72 && collectWins && h >= 32 && x + (w >> 1) < PW) {
+          const sx = x + (w >> 1), sy = Math.max(2, y0 - 6);
+          for (let yy = sy; yy < y0; yy++) mask[yy * PW + sx] = 1;
+          beacons.push([sx, sy]);
+        }
+        if (collectWins) {
+          for (let wy = y0 + 3; wy < HORIZON - 2; wy += 3)
+            for (let wx = x + 1; wx < x1 - 1; wx += 2)
+              if (wx < PW) windows.push([wx, wy, r()]);
+        }
+        x += w + (r() < 0.22 ? 1 : 0);
+      }
+    }
+    buildSkyline(101, farMask, false);
+    buildSkyline(202, nearMask, true);
+
+    // Bridge
+    const t1 = 36, t2 = 112, topY = 29;
+    for (let x = 0; x < PW; x++) {
+      deckY[x] = Math.round(77 - 2.6 * Math.sin(Math.PI * x / (PW - 1)));
+      const dy = deckY[x];
+      for (let yy = dy - 1; yy <= dy + 2; yy++) bridgeDark[yy * PW + x] = 1;
+      bridgeLit[dy * PW + x] = 1;
+    }
+    function setLine(x0, y0, x1, y1) {
+      const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) + 1;
+      for (let i = 0; i <= steps; i++) {
+        const px = Math.round(x0 + (x1 - x0) * i / steps);
+        const py = Math.round(y0 + (y1 - y0) * i / steps);
+        if (px >= 0 && px < PW && py >= 0 && py < PH) bridgeDark[py * PW + px] = 1;
+      }
+    }
+    for (const tx of [t1, t2]) {
+      for (let dx = -28; dx <= 28; dx += 4) {
+        const xe = tx + dx;
+        if (xe >= 0 && xe < PW && Math.abs(dx) >= 4) setLine(tx, topY + 2, xe, deckY[xe]);
+      }
+    }
+    for (let x = 0; x < PW; x++) {
+      let yc;
+      if (x <= t1) yc = Math.round(69 - (69 - topY) * Math.pow(x / t1, 1.75));
+      else if (x <= t2) { const s = (x - t1) / (t2 - t1); yc = Math.round(topY + 40 * (1 - Math.pow(2 * s - 1, 2))); }
+      else yc = Math.round(69 - (69 - topY) * Math.pow((PW - 1 - x) / (PW - 1 - t2), 1.75));
+      bridgeDark[yc * PW + x] = 1;
+      if (yc > 0) bridgeDark[(yc - 1) * PW + x] = 1;
+      if (x % 3 === 0) for (let yy = yc; yy < deckY[x]; yy++) bridgeDark[yy * PW + x] = 1;
+    }
+    for (const tx of [t1, t2]) {
+      for (let yy = 26; yy < HORIZON + 2; yy++)
+        for (let xx = tx - 3; xx < tx + 4; xx++) bridgeDark[yy * PW + xx] = 1;
+      const edge = tx === t1 ? tx + 3 : tx - 3;
+      for (let yy = 26; yy < HORIZON + 2; yy++) bridgeLit[yy * PW + edge] = 1;
+      for (const ay of [36, 55]) {
+        for (let yy = ay; yy < ay + 13; yy++)
+          for (let xx = tx - 1; xx < tx + 2; xx++) { bridgeDark[yy * PW + xx] = 0; bridgeLit[yy * PW + xx] = 0; }
+        bridgeDark[(ay - 1) * PW + tx] = 0; bridgeDark[(ay - 2) * PW + tx] = 0;
+      }
+    }
+    const lamps = [];
+    for (let x = 6; x < PW - 4; x += 8) lamps.push([x, deckY[x] - 2]);
+
+    const rEnt = rngFactory(777);
+    const cars = Array.from({ length: 15 }, () => ({
+      x: rEnt() * PW, dir: rEnt() < 0.5 ? -1 : 1, spd: 7.5 + rEnt() * 7.0
+    }));
+    const stars = Array.from({ length: 70 }, () => [Math.floor(rEnt() * PW), 1 + Math.floor(rEnt() * (HORIZON >> 1)), rEnt() * 6.28]);
+    const embers = Array.from({ length: 22 }, () => [rEnt() * PW, 50 + rEnt() * (PH - 56), -1 + rEnt() * 2.5, -1.4 + rEnt(), rEnt() * 6.28]);
+    const flock = Array.from({ length: 6 }, () => [(rEnt() - 0.5) * 12, (rEnt() - 0.5) * 8, rEnt() * 6.28]);
+    const FLOCKS = [[1.2, 10.5], [13.0, 24.0], [27.5, 38.0], [42.0, 54.0]];
+
+    // State
+    let themeIdx = 0, paused = false, showEmbers = true, showCode = true;
+    const buf = new Float32Array(PW * PH * 3);
+
+    function setPix(x, y, r, g, b) {
+      if (x < 0 || x >= PW || y < 0 || y >= PH) return;
+      const i = (y * PW + x) * 3;
+      buf[i] = r; buf[i + 1] = g; buf[i + 2] = b;
+    }
+
+    function nearestPalette(r, g, b, pal) {
+      let best = 0, bestD = 999;
+      for (let k = 0; k < pal.length; k++) {
+        const dr = r - pal[k][0], dg = g - pal[k][1], db = b - pal[k][2];
+        const d = dr * dr + dg * dg + db * db;
+        if (d < bestD) { bestD = d; best = k; }
+      }
+      return pal[best];
+    }
+
+    // Web Audio Ambient Synth
+    let audioCtx = null, synthRunning = false, chordTimer = null;
+    const CHORDS = [
+      [174.61, 220.00, 261.63, 329.63],
+      [164.81, 196.00, 246.94, 293.66],
+      [146.83, 174.61, 220.00, 261.63],
+      [130.81, 164.81, 196.00, 246.94],
+    ];
+    let chordStep = 0;
+    function playChordBar() {
+      if (!synthRunning || !audioCtx) return;
+      const now = audioCtx.currentTime;
+      const freqs = CHORDS[chordStep % CHORDS.length];
+      chordStep++;
+      freqs.forEach((f, idx) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = idx % 2 === 0 ? "sine" : "triangle";
+        osc.frequency.setValueAtTime(f, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.025, now + 1.2);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.95);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 4.0);
+      });
+    }
+    function toggleAudio() {
+      const btn = document.getElementById("btnAudio");
+      if (!synthRunning) {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        synthRunning = true;
+        playChordBar();
+        chordTimer = setInterval(playChordBar, 4000);
+        btn.textContent = "Synth: ON"; btn.classList.add("active");
+      } else {
+        synthRunning = false;
+        clearInterval(chordTimer);
+        btn.textContent = "Synth: OFF"; btn.classList.remove("active");
+      }
+    }
+
+    // UI Controls
+    const themeBtns = document.getElementById("themeButtons");
+    THEMES.forEach((th, i) => {
+      const b = document.createElement("button");
+      b.textContent = th.name;
+      if (i === 0) b.classList.add("active");
+      b.onclick = () => {
+        themeIdx = i;
+        document.documentElement.style.setProperty("--accent", th.accent);
+        document.getElementById("hudTheme").textContent = `[${i + 1}/4] ${th.name}`;
+        [...themeBtns.children].forEach((el, k) => el.classList.toggle("active", k === i));
+      };
+      themeBtns.appendChild(b);
+    });
+    document.getElementById("btnAudio").onclick = toggleAudio;
+    document.getElementById("btnEmbers").onclick = (e) => {
+      showEmbers = !showEmbers;
+      e.target.textContent = `Embers: ${showEmbers ? "ON" : "OFF"}`;
+      e.target.classList.toggle("active", showEmbers);
+    };
+    document.getElementById("btnCode").onclick = (e) => {
+      showCode = !showCode;
+      document.getElementById("codePane").classList.toggle("hidden", !showCode);
+      e.target.textContent = `Code: ${showCode ? "ON" : "OFF"}`;
+      e.target.classList.toggle("active", showCode);
+    };
+    document.getElementById("btnPause").onclick = (e) => {
+      paused = !paused;
+      e.target.textContent = paused ? "Resume" : "Pause";
+    };
+    document.getElementById("btnShot").onclick = () => {
+      const a = document.createElement("a");
+      a.download = `sunset_antigravity_${Date.now()}.png`;
+      a.href = display.toDataURL("image/png");
+      a.click();
+    };
+
+    // Populate live code pane
+    const CODE_SNIPPET = [
+      ['cm', '# sunset.py — LED Dot-Matrix Sunset & Reflection Engine'],
+      ['kw', 'def ', 'fn', 'sky', '', '(self, t):'],
+      ['', '    v = np.clip(YY / HORIZON, 0.0, 1.0)'],
+      ['', '    img = sky_gradient(v) + sun_halo * halo_col'],
+      ['', '    cloud = np.sin((XX + t * 1.4) * 0.085 + np.sin(YY * 0.14))'],
+      ['', '    lit = np.clip(cloud - np.roll(cloud, -1, 0) * 0.75, 0, 1)'],
+      ['', '    return img * (1 - alpha) + cloud_col * alpha'],
+      ['', ''],
+      ['kw', 'def ', 'fn', 'bridge', '', '(self):'],
+      ['', '    deck_y = 77.0 - 2.6 * np.sin(np.pi * xs / (PW - 1))'],
+      ['', '    # catenary cables, vertical hangers & gothic arch towers'],
+      ['', '    for tx in (36, 112): paint_pointed_arches(tx)'],
+      ['', ''],
+      ['kw', 'def ', 'fn', 'birds', '', '(self, img, t):'],
+      ['', '    for t0, t1 in FLOCKS:'],
+      ['', '        q = (t - t0) / (t1 - t0)'],
+      ['', '        wing_dy = -1 if np.sin(t * 9.0 + phase) > 0 else 1'],
+      ['', ''],
+      ['kw', 'def ', 'fn', 'plane', '', '(self, img, t):'],
+      ['', '    # contrail + blinking aviation strobe'],
+      ['', '    strobe = (t * 1.8) % 1.0 < 0.22'],
+      ['', ''],
+      ['kw', 'def ', 'fn', 'river', '', '(self, img, t):'],
+      ['', '    wave = 1.4 * np.sin(rows * 0.52 + t * 2.6)'],
+      ['', '    glint = np.exp(-((XX - SX + wave) / glint_w) ** 2)'],
+      ['', '    img[HORIZON:] = np.clip(water + glint, 0.0, 1.0)'],
+      ['', ''],
+      ['kw', 'def ', 'fn', 'boat', '', '(self, img, t):'],
+      ['', '    # ferry silhouette + expanding V-wake across the bay'],
+      ['', '    spread = max(1, int(j * 0.22))'],
+      ['', ''],
+      ['kw', 'def ', 'fn', 'show', '', '(self, img):'],
+      ['', '    quant = PALETTE[NEAREST[np.clip(img + BAYER8 * 0.11, 0, 1)]]'],
+      ['', '    out.blit(dots_surf, (0, 0), BLEND_MULT)'],
+      ['', '    out.blit(bloom_surf, (0, 0), BLEND_ADD)'],
+    ];
+    const track = document.getElementById("codeTrack");
+    const doubled = [...CODE_SNIPPET, ...CODE_SNIPPET];
+    doubled.forEach((parts, idx) => {
+      const div = document.createElement("div");
+      div.className = "code-line";
+      const ln = document.createElement("span");
+      ln.className = "ln";
+      ln.textContent = String((idx % CODE_SNIPPET.length) + 1).padStart(3, " ");
+      div.appendChild(ln);
+      const code = document.createElement("span");
+      for (let i = 0; i < parts.length; i += 2) {
+        const sp = document.createElement("span");
+        if (parts[i]) sp.className = parts[i];
+        sp.textContent = parts[i + 1] ?? "";
+        code.appendChild(sp);
+      }
+      div.appendChild(code);
+      track.appendChild(div);
+    });
+
+    let elapsed = 0, lastTs = performance.now(), codeScroll = 0, fpsSmooth = 60;
+    function frame(now) {
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+      if (!paused) {
+        elapsed += dt;
+        codeScroll = (codeScroll + dt * 22) % (CODE_SNIPPET.length * 17);
+      }
+      if (dt > 0) fpsSmooth = fpsSmooth * 0.9 + (1 / dt) * 0.1;
+
+      const t = elapsed % LOOP;
+      const th = THEMES[themeIdx];
+      const shift = t * 1.4;
+
+      // Sky + Sun + Clouds
+      for (let y = 0; y < HORIZON; y++) {
+        const v = y / HORIZON;
+        let br, bg, bb;
+        if (v < 0.52) {
+          const u = v / 0.52;
+          br = th.top[0] + (th.mid[0] - th.top[0]) * u;
+          bg = th.top[1] + (th.mid[1] - th.top[1]) * u;
+          bb = th.top[2] + (th.mid[2] - th.top[2]) * u;
+        } else {
+          const u = (v - 0.52) / 0.48;
+          br = th.mid[0] + (th.hor[0] - th.mid[0]) * u;
+          bg = th.mid[1] + (th.hor[1] - th.mid[1]) * u;
+          bb = th.mid[2] + (th.hor[2] - th.mid[2]) * u;
+        }
+        const band = Math.exp(-Math.pow((y - 45) / 26, 2));
+        for (let x = 0; x < PW; x++) {
+          const dSun = Math.hypot(x - SX, y - SY);
+          const halo = Math.exp(-dSun / 24) * 0.58;
+          const disc = Math.max(0, Math.min(1, 1 - (dSun - SUN_R + 0.8) / 1.6));
+          let r = br + halo * th.halo[0], g = bg + halo * th.halo[1], b = bb + halo * th.halo[2];
+          if (th.aurora) {
+            const w1 = Math.sin(x * 0.07 + t * 0.6 + Math.sin(y * 0.08 - t * 0.3));
+            const ba = Math.exp(-Math.pow((y - 28 + 8 * Math.sin(x * 0.05 + t * 0.35)) / 11, 2));
+            const aur = Math.max(0, w1 * 0.5 + 0.5) * ba * 0.62;
+            r += 0.22 * aur; g += 0.95 * aur; b += 0.68 * aur;
+          }
+          r = r * (1 - disc) + disc * th.sun[0];
+          g = g * (1 - disc) + disc * th.sun[1];
+          b = b * (1 - disc) + disc * th.sun[2];
+
+          const c1 = Math.sin((x + shift) * 0.085 + Math.sin(y * 0.14) * 1.3);
+          const c2 = Math.sin((x + shift * 0.55) * 0.17 - y * 0.09);
+          const cd = Math.max(0, Math.min(1, (c1 * 0.58 + c2 * 0.42 - 0.18) * band * 1.35));
+          if (cd > 0.04 && y < HORIZON - 2) {
+            const a = Math.min(cd * 0.86, 0.82);
+            const lit = Math.min(1, halo * 1.4 + (y > 40 ? 0.45 : 0.15));
+            const cr = th.cDark[0] + (th.cLit[0] - th.cDark[0]) * lit;
+            const cg = th.cDark[1] + (th.cLit[1] - th.cDark[1]) * lit;
+            const cb = th.cDark[2] + (th.cLit[2] - th.cDark[2]) * lit;
+            r = r * (1 - a) + cr * a; g = g * (1 - a) + cg * a; b = b * (1 - a) + cb * a;
+          }
+          setPix(x, y, Math.min(1, r), Math.min(1, g), Math.min(1, b));
+        }
+      }
+
+      // Stars
+      for (const [sx, sy, ph] of stars) {
+        const tw = (0.45 + 0.55 * Math.sin(t * 2.5 + ph)) * th.stars * 0.6;
+        const idx = (sy * PW + sx) * 3;
+        buf[idx] = Math.min(1, buf[idx] + tw);
+        buf[idx + 1] = Math.min(1, buf[idx + 1] + tw);
+        buf[idx + 2] = Math.min(1, buf[idx + 2] + tw * 1.1);
+      }
+
+      // City & Bridge masks
+      for (let i = 0; i < PW * HORIZON; i++) {
+        if (farMask[i]) { buf[i*3] = th.far[0]; buf[i*3+1] = th.far[1]; buf[i*3+2] = th.far[2]; }
+        if (nearMask[i]) { buf[i*3] = th.near[0]; buf[i*3+1] = th.near[1]; buf[i*3+2] = th.near[2]; }
+        if (bridgeDark[i]) { buf[i*3] = th.sDark[0]; buf[i*3+1] = th.sDark[1]; buf[i*3+2] = th.sDark[2]; }
+        if (bridgeLit[i]) { buf[i*3] = th.sLit[0]; buf[i*3+1] = th.sLit[1]; buf[i*3+2] = th.sLit[2]; }
+      }
+
+      // Windows, beacons, lamps, cars
+      let nWin = 0;
+      for (const [wx, wy, wl] of windows) {
+        const phase = Math.floor(10 * t / LOOP + wl * 10);
+        if (cellHash(wx, wy) + 0.18 * Math.sin(phase) < 0.62) {
+          const br = 0.55 + 0.45 * wl;
+          setPix(wx, wy, th.win[0] * br, th.win[1] * br, th.win[2] * br);
+          nWin++;
+        }
+      }
+      const pulse = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 3.8));
+      for (const [bx, by] of beacons) setPix(bx, by, 0.96 * pulse, 0.18 * pulse, 0.25 * pulse);
+      for (const [lx, ly] of lamps) setPix(lx, ly, th.win[0], th.win[1], th.win[2]);
+      cars.forEach(c => {
+        const ix = Math.floor(((c.x + c.dir * c.spd * t) % PW + PW) % PW);
+        const iy = deckY[ix] - 1;
+        if (c.dir > 0) setPix(ix, iy, 1, 0.85, 0.45);
+        else setPix(ix, iy, 0.98, 0.24, 0.28);
+      });
+
+      // Birds
+      let nBirds = 0;
+      for (const [t0, t1] of FLOCKS) {
+        if (t < t0 || t > t1) continue;
+        const q = (t - t0) / (t1 - t0);
+        const lx = -8 + q * (PW + 20), ly = 32 - Math.sin(q * Math.PI) * 10;
+        for (const [fx, fy, fp] of flock) {
+          const bx = Math.round(lx + fx * 2.1), by = Math.round(ly + fy * 1.3 + Math.sin(t * 2.4 + fp));
+          const wdy = Math.sin(t * 9 + fp) > 0 ? -1 : 1;
+          setPix(bx, by, th.near[0], th.near[1], th.near[2]);
+          setPix(bx - 1, by + wdy, th.near[0], th.near[1], th.near[2]);
+          setPix(bx + 1, by + wdy, th.near[0], th.near[1], th.near[2]);
+          if (bx >= 0 && bx < PW && by >= 0 && by < HORIZON) nBirds++;
+        }
+      }
+
+      // Plane
+      const hasPlane = t >= 4.5 && t <= 13.0;
+      if (hasPlane) {
+        const q = (t - 4.5) / 8.5, px = -4 + q * (PW + 14), py = 18 - 8 * q;
+        for (let j = 1; j < 20; j++) {
+          const tx = Math.round(px - j * 0.9), ty = Math.round(py + j * 0.05);
+          if (tx >= 0 && tx < PW && ty >= 0 && ty < HORIZON) {
+            const f = (1 - j / 20) * 0.42, i = (ty * PW + tx) * 3;
+            buf[i] = buf[i] * (1 - f) + 0.85 * f;
+            buf[i + 1] = buf[i + 1] * (1 - f) + 0.68 * f;
+            buf[i + 2] = buf[i + 2] * (1 - f) + 0.72 * f;
+          }
+        }
+        const strobe = (t * 1.8) % 1 < 0.22;
+        setPix(Math.round(px), Math.round(py), strobe ? 1 : 0.95, strobe ? 0.25 : 0.88, strobe ? 0.34 : 0.76);
+      }
+
+      // River Reflection + Sun Glint
+      for (let y = HORIZON; y < PH; y++) {
+        const depth = y - HORIZON;
+        const srcY = Math.max(0, Math.min(HORIZON - 1, HORIZON - 1 - Math.round(depth * 0.92)));
+        const wave = (1.4 * Math.sin(y * 0.52 + t * 2.6) + 0.8 * Math.sin(y * 1.15 - t * 3.8)) * (0.25 + 0.9 * depth / (PH - HORIZON));
+        const dim = 0.58 - 0.22 * (depth / (PH - HORIZON));
+        const glintW = 4.5 + depth * 0.16;
+        for (let x = 0; x < PW; x++) {
+          const sx = Math.max(0, Math.min(PW - 1, Math.round(x + wave)));
+          const si = (srcY * PW + sx) * 3;
+          const rMod = 0.5 + 0.5 * Math.sin(depth * 0.85 - t * 4.2 + x * 0.22);
+          const gMask = Math.exp(-Math.pow((x - SX + wave * 0.7) / glintW, 2)) * rMod * 0.82;
+          setPix(
+            x, y,
+            Math.min(1, buf[si] * dim + th.top[0] * 0.35 + gMask * th.glint[0]),
+            Math.min(1, buf[si + 1] * dim + th.top[1] * 0.35 + gMask * th.glint[1]),
+            Math.min(1, buf[si + 2] * dim + th.top[2] * 0.35 + gMask * th.glint[2])
+          );
+        }
+      }
+
+      // Boat
+      const hasBoat = t >= 1.5 && t <= 19.5;
+      if (hasBoat) {
+        const q = (t - 1.5) / 18.0, bx = -6 + q * (PW + 16), by = 123;
+        for (let j = 1; j < 24; j++) {
+          const wx = Math.round(bx - j * 0.9), sp = Math.max(1, Math.round(j * 0.22)) >> 1, fade = (1 - j / 24) * 0.45;
+          for (const sgn of [-1, 1]) {
+            const wy = by + sgn * sp;
+            if (wx >= 0 && wx < PW && wy >= HORIZON && wy < PH) {
+              const i = (wy * PW + wx) * 3;
+              buf[i] = Math.min(1, buf[i] + th.glint[0] * fade * 0.6);
+              buf[i + 1] = Math.min(1, buf[i + 1] + th.glint[1] * fade * 0.6);
+              buf[i + 2] = Math.min(1, buf[i + 2] + th.glint[2] * fade * 0.6);
+            }
+          }
+        }
+        const ix = Math.round(bx);
+        for (let dx = -3; dx <= 3; dx++) setPix(ix + dx, by, th.near[0], th.near[1], th.near[2]);
+        setPix(ix, by - 1, th.win[0], th.win[1], th.win[2]);
+      }
+
+      // Embers
+      if (showEmbers) {
+        for (const [ex0, ey0, vx, vy, ph] of embers) {
+          const ex = Math.floor(((ex0 + vx * elapsed + 2.2 * Math.sin(elapsed * 0.9 + ph)) % PW + PW) % PW);
+          const ey = Math.floor(((ey0 + vy * elapsed) % PH + PH) % PH);
+          const gl = (0.45 + 0.55 * Math.sin(elapsed * 3.5 + ph)) * 0.65;
+          const i = (ey * PW + ex) * 3;
+          buf[i] = Math.min(1, buf[i] + th.glint[0] * gl);
+          buf[i + 1] = Math.min(1, buf[i + 1] + th.glint[1] * gl);
+          buf[i + 2] = Math.min(1, buf[i + 2] + th.glint[2] * gl);
+        }
+      }
+
+      // Bayer Dither + Quantize to Palette
+      const d = imgData.data;
+      for (let y = 0; y < PH; y++) {
+        const brow = BAYER8[y & 7];
+        for (let x = 0; x < PW; x++) {
+          const i = (y * PW + x) * 3, p = (y * PW + x) * 4;
+          const b = brow[x & 7] * 0.11;
+          const c = nearestPalette(
+            Math.max(0, Math.min(1, buf[i] + b)),
+            Math.max(0, Math.min(1, buf[i + 1] + b)),
+            Math.max(0, Math.min(1, buf[i + 2] + b)),
+            th.palette
+          );
+          d[p] = (c[0] * 255) | 0; d[p + 1] = (c[1] * 255) | 0; d[p + 2] = (c[2] * 255) | 0; d[p + 3] = 255;
+        }
+      }
+      offCtx.putImageData(imgData, 0, 0);
+
+      // Draw crisp LED grid + dot mask + bloom
+      ctx.imageSmoothingEnabled = false;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.drawImage(off, 0, 0, display.width, display.height);
+      ctx.drawImage(dotPatternCanvas, 0, 0);
+
+      const bd = bloomData.data;
+      for (let by = 0; by < 46; by++) {
+        const sy = by * 3;
+        for (let bx = 0; bx < 50; bx++) {
+          const sx = bx * 3, i = (sy * PW + sx) * 3, p = (by * 50 + bx) * 4;
+          bd[p] = Math.min(255, Math.max(0, (buf[i] - 0.60) * 480)) | 0;
+          bd[p + 1] = Math.min(255, Math.max(0, (buf[i + 1] - 0.60) * 480)) | 0;
+          bd[p + 2] = Math.min(255, Math.max(0, (buf[i + 2] - 0.60) * 480)) | 0;
+          bd[p + 3] = 255;
+        }
+      }
+      bloomCtx.putImageData(bloomData, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.globalCompositeOperation = "lighter";
+      ctx.drawImage(bloomCanvas, 0, 0, display.width, display.height);
+      ctx.globalCompositeOperation = "source-over";
+
+      // HUD updates
+      document.getElementById("hudTime").textContent = `t ${elapsed.toFixed(2).padStart(5, "0")}s`;
+      document.getElementById("hudDot").style.opacity = ((elapsed * 2) % 1 < 0.6) ? "1" : "0.35";
+      const stats = [`cars ${cars.length}`, `windows ${nWin}`, `birds ${nBirds}`];
+      if (hasPlane) stats.push("plane");
+      if (hasBoat) stats.push("boat");
+      document.getElementById("hudStats").textContent = stats.join("   ");
+      document.getElementById("hudFps").textContent = paused ? "• paused" : `• running • ${Math.round(fpsSmooth)} fps`;
+      track.style.transform = `translateY(${-codeScroll}px)`;
+
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

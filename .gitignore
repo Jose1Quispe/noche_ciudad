@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+sunset_capture_*.png
+sunset_pro_*.png
